@@ -1,0 +1,218 @@
+{
+  "name": "Lead Profiling Workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Webhook - Lead Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "lead-intake-webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \u2500\u2500 NODE 2: Prepare & Prompt \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// A POST webhook puts the submitted JSON under $json.body.\nconst i = $json.body || $json;\n\n// 1) Normalise the incoming lead into a clean object with safe fallbacks\nconst lead = {\n  name:        i.name        || '',\n  email:       i.email       || '',\n  company:     i.company     || '',\n  role:        i.role        || '',\n  phone:       i.phone       || '',\n  message:     i.message     || '',\n  pageVisits:  i.pageVisits  || [],\n  submittedAt: new Date().toISOString()\n};\n\n// 2) Flatten the page-visit history into a readable list for the model\nconst visits = (lead.pageVisits || [])\n  .map(v => '- ' + (v.url || v.path || '') + ' (\"' + (v.title || '') + '\", ' + (v.timeOnPageSec || 0) + 's)')\n  .join('\\n') || '(no pages recorded)';\n\n// 3) Build the user prompt (details + message + browsing history)\nconst content =\n  'A website visitor submitted a contact form. Categorise them as a sales lead.\\n\\n' +\n  'VISITOR DETAILS\\n' +\n  'Name: '    + lead.name    + '\\n' +\n  'Email: '   + lead.email   + '\\n' +\n  'Company: ' + lead.company + '\\n' +\n  'Role: '    + lead.role    + '\\n\\n' +\n  'THEIR MESSAGE / QUERY\\n' + lead.message + '\\n\\n' +\n  'PAGES THEY BROWSED BEFORE SUBMITTING\\n' + visits + '\\n\\n' +\n  'TASK: Decide which ONE team should own this lead.\\n' +\n  '- \"Organizational Development\": consulting, leadership training, team & culture, HR, coaching, change management.\\n' +\n  '- \"Sales Bots\": AI chatbots, voice bots, sales automation, lead-gen bots, conversational AI.\\n\\n' +\n  'Reply with ONLY a JSON object, no markdown, in exactly this shape:\\n' +\n  '{\"category\": \"Organizational Development\" or \"Sales Bots\", \"confidence\": 0.0-1.0, \"priority\": \"High\"/\"Medium\"/\"Low\", \"reasoning\": \"1-2 sentences citing their pages and message\"}';\n\n// 4) Assemble the exact body the Anthropic Messages API expects\nconst body = {\n  model: 'claude-opus-5',\n  max_tokens: 1024,\n  system: 'You are a precise B2B lead-routing assistant. You always reply with a single valid JSON object and nothing else.',\n  messages: [{ role: 'user', content: content }]\n};\n\nreturn [{ json: { lead: lead, body: body } }];\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Prepare & Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Claude - Categorize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// \u2500\u2500 NODE 4: Parse Result \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n// The Anthropic response is the current input ($json).\n// content is an array of blocks; the answer is the block whose type is 'text'.\nconst blocks = $json.content || [];\nconst textBlock = blocks.find(b => b.type === 'text');\n\nlet parsed = { category: 'Unclassified', confidence: 0, priority: 'Low', reasoning: 'No response parsed' };\n\nif (textBlock && textBlock.text) {\n  let raw = textBlock.text.trim();\n  // strip accidental ```json fences if the model adds them\n  raw = raw.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();\n  try {\n    parsed = JSON.parse(raw);\n  } catch (e) {\n    parsed.reasoning = 'Could not parse JSON: ' + raw.slice(0, 200);\n  }\n}\n\n// Original lead came from the \"Prepare & Prompt\" node (HTTP overwrote $json)\nconst lead = $('Prepare & Prompt').item.json.lead;\n\n// One flat row: columns match the Google Sheet header row exactly\nreturn [{\n  json: {\n    submittedAt:  lead.submittedAt,\n    name:         lead.name,\n    email:        lead.email,\n    company:      lead.company,\n    role:         lead.role,\n    phone:        lead.phone,\n    message:      lead.message,\n    pagesVisited: (lead.pageVisits || []).map(v => v.url || v.path).join(' | '),\n    category:     parsed.category,\n    confidence:   parsed.confidence,\n    priority:     parsed.priority,\n    reasoning:    parsed.reasoning\n  }\n}];\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Parse Result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Append Lead to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "sales-team@example.com",
+        "subject": "=New {{ $json.category }} lead - {{ $json.name }} ({{ $json.priority }} priority)",
+        "emailType": "html",
+        "message": "=<h2>New {{ $json.category }} lead</h2><p><b>Priority:</b> {{ $json.priority }} &nbsp;&nbsp; <b>Confidence:</b> {{ $json.confidence }}</p><ul><li><b>Name:</b> {{ $json.name }}</li><li><b>Email:</b> {{ $json.email }}</li><li><b>Company:</b> {{ $json.company }}</li><li><b>Role:</b> {{ $json.role }}</li></ul><p><b>Message:</b><br>{{ $json.message }}</p><p><b>Pages browsed:</b> {{ $json.pagesVisited }}</p><p><b>Why this category:</b> {{ $json.reasoning }}</p>",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Notify Sales (Gmail)",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"received\", \"category\": $json.category, \"priority\": $json.priority } }}",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Respond to Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook - Lead Intake": {
+      "main": [
+        [
+          {
+            "node": "Prepare & Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare & Prompt": {
+      "main": [
+        [
+          {
+            "node": "Claude - Categorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude - Categorize": {
+      "main": [
+        [
+          {
+            "node": "Parse Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Result": {
+      "main": [
+        [
+          {
+            "node": "Append Lead to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Lead to Sheet": {
+      "main": [
+        [
+          {
+            "node": "Notify Sales (Gmail)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Sales (Gmail)": {
+      "main": [
+        [
+          {
+            "node": "Respond to Form",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

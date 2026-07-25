@@ -1,0 +1,14 @@
+{
+  "name": "Priya Sharma",
+  "email": "priya@nimbusretail.com",
+  "company": "Nimbus Retail",
+  "role": "Head of Customer Experience",
+  "phone": "+91 98765 43210",
+  "message": "We get thousands of support and pre-sales chats a week and want to automate the repetitive ones. Can your bots qualify leads and hand off to a human?",
+  "pageVisits": [
+    { "url": "/products/sales-bots",      "title": "AI Sales Bots",       "timeOnPageSec": 170 },
+    { "url": "/products/voice-bot-demo",  "title": "Voice Bot Live Demo", "timeOnPageSec": 120 },
+    { "url": "/docs/chatbot-integration", "title": "Chatbot Integration", "timeOnPageSec": 75 },
+    { "url": "/pricing/bots",             "title": "Sales Bots Pricing",  "timeOnPageSec": 40 }
+  ]
+}

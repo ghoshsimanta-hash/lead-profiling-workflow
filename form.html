@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Acme AI — Contact Us (Lead Capture Demo)</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --ink:#e2e8f0; --muted:#94a3b8; --accent:#6366f1; --ok:#22c55e; --line:#334155; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); padding:24px; }
+  .wrap { max-width:640px; margin:0 auto; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:12px 0 4px; }
+  input, textarea, select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid var(--line); background:#0b1220; color:var(--ink); font-size:14px; }
+  textarea { min-height:90px; resize:vertical; }
+  button { margin-top:16px; width:100%; padding:12px; border:0; border-radius:8px; background:var(--accent); color:#fff; font-size:15px; font-weight:600; cursor:pointer; }
+  button:hover { opacity:.92; }
+  .row { display:flex; gap:12px; } .row > div { flex:1; }
+  .hint { font-size:12px; color:var(--muted); margin-top:6px; }
+  pre { background:#0b1220; border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-word; }
+  .pill { display:inline-block; background:#0b1220; border:1px solid var(--line); border-radius:999px; padding:2px 10px; font-size:12px; color:var(--muted); }
+  .ok { color:var(--ok); }
+  code { color:#a5b4fc; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Acme AI — Talk to our team</h1>
+  <p class="sub">Simulated website contact form. Page-visit history is faked for the assignment and submitted with the form.</p>
+
+  <div class="card">
+    <label>n8n Webhook URL <span class="pill">paste from your Webhook node</span></label>
+    <input id="webhook" placeholder="http://localhost:5678/webhook-test/lead-intake" />
+    <p class="hint">Use the <b>Test URL</b> while building (click “Listen for test event” first), or the <b>Production URL</b> once the workflow is Active.</p>
+  </div>
+
+  <div class="card">
+    <label>Simulate this visitor's browsing behaviour</label>
+    <select id="persona">
+      <option value="orgdev">Mostly Organizational Development pages</option>
+      <option value="salesbots">Mostly Sales Bots pages</option>
+      <option value="mixed">Mixed browsing</option>
+    </select>
+    <p class="hint">This fills the hidden <code>pageVisits</code> history so you can demo both categories.</p>
+
+    <div class="row">
+      <div><label>Full name</label><input id="name" value="Priya Sharma" /></div>
+      <div><label>Work email</label><input id="email" value="priya@nimbusretail.com" /></div>
+    </div>
+    <div class="row">
+      <div><label>Company</label><input id="company" value="Nimbus Retail" /></div>
+      <div><label>Role</label><input id="role" value="Head of Customer Experience" /></div>
+    </div>
+    <label>Phone (optional)</label>
+    <input id="phone" value="+91 98••• •••••" />
+    <label>Your message / query</label>
+    <textarea id="message">We get thousands of support and pre-sales chats a week and want to automate the repetitive ones. Can your bots qualify leads and hand off to a human?</textarea>
+
+    <button id="send">Submit enquiry</button>
+    <p class="hint" id="status"></p>
+  </div>
+
+  <div class="card">
+    <p class="pill">What gets POSTed</p>
+    <pre id="preview"></pre>
+    <p class="pill">curl fallback (if the browser blocks the request)</p>
+    <pre id="curl"></pre>
+  </div>
+</div>
+
+<script>
+  // Faked page-visit histories per persona
+  const HISTORIES = {
+    orgdev: [
+      { url:"/services/organizational-development", title:"Organizational Development", timeOnPageSec:142 },
+      { url:"/services/leadership-coaching",        title:"Leadership Coaching",        timeOnPageSec:88 },
+      { url:"/case-studies/culture-transformation", title:"Culture Transformation",     timeOnPageSec:63 },
+      { url:"/pricing/consulting",                  title:"Consulting Pricing",         timeOnPageSec:31 }
+    ],
+    salesbots: [
+      { url:"/products/sales-bots",       title:"AI Sales Bots",          timeOnPageSec:170 },
+      { url:"/products/voice-bot-demo",   title:"Voice Bot Live Demo",    timeOnPageSec:120 },
+      { url:"/docs/chatbot-integration",  title:"Chatbot Integration",    timeOnPageSec:75 },
+      { url:"/pricing/bots",              title:"Sales Bots Pricing",     timeOnPageSec:40 }
+    ],
+    mixed: [
+      { url:"/products/sales-bots",                 title:"AI Sales Bots",          timeOnPageSec:90 },
+      { url:"/services/organizational-development", title:"Organizational Development", timeOnPageSec:60 },
+      { url:"/blog/ai-vs-consulting",               title:"AI vs Consulting",       timeOnPageSec:45 }
+    ]
+  };
+
+  function buildPayload() {
+    return {
+      name:    document.getElementById('name').value,
+      email:   document.getElementById('email').value,
+      company: document.getElementById('company').value,
+      role:    document.getElementById('role').value,
+      phone:   document.getElementById('phone').value,
+      message: document.getElementById('message').value,
+      pageVisits: HISTORIES[document.getElementById('persona').value]
+    };
+  }
+
+  function refresh() {
+    const p = buildPayload();
+    document.getElementById('preview').textContent = JSON.stringify(p, null, 2);
+    const url = document.getElementById('webhook').value || 'YOUR_WEBHOOK_URL';
+    document.getElementById('curl').textContent =
+      "curl -X POST " + url + " \\\n  -H \"Content-Type: application/json\" \\\n  -d '" + JSON.stringify(p) + "'";
+  }
+
+  ['name','email','company','role','phone','message','persona','webhook']
+    .forEach(id => document.getElementById(id).addEventListener('input', refresh));
+
+  document.getElementById('send').addEventListener('click', async () => {
+    const url = document.getElementById('webhook').value.trim();
+    const status = document.getElementById('status');
+    if (!url) { status.textContent = '⚠ Paste your n8n Webhook URL first.'; return; }
+    status.textContent = 'Sending…';
+    try {
+      const res = await fetch(url, {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body: JSON.stringify(buildPayload())
+      });
+      const text = await res.text();
+      status.innerHTML = '<span class="ok">✔ Submitted (HTTP ' + res.status + ')</span> — response: <code>' + text + '</code>';
+    } catch (err) {
+      status.innerHTML = '⚠ Browser blocked the request (' + err.message + '). Use the curl command below, or run the workflow and try again.';
+    }
+  });
+
+  refresh();
+</script>
+</body>
+</html>

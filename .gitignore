@@ -1,0 +1,24 @@
+# Secrets & credentials — never commit these
+.env
+.env.*
+*.pem
+*.key
+*-key.json
+service-account*.json
+credentials*.json
+gcp-*.json
+
+# n8n local data (contains the encrypted credential store)
+.n8n/
+n8n-data/
+
+# Node / tooling
+node_modules/
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
